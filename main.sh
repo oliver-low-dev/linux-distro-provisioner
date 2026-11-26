@@ -144,7 +144,10 @@ fi
 SYSTEMD() {
 echo "--- Custom DNS Configuration ---"
 local grep=$( grep -o "DNS=$CUSTOM_DNS" "$CONFIG_SYSTEMD_RESOLVED_CUSTOM_FILE" )
-if [ "$SYSTEMD_RESOLVED_ENABLED" = true && ! $grep ]; then
+if [[ "$SYSTEMD_RESOLVED_ENABLED" = true && ! "$grep" ]]; then
+    if ! command -v resolvectl >/dev/null 2>&1; then
+        $PKG_INSTALL systemd-resolved
+    fi
     mkdir -p "$CONFIG_SYSTEMD_RESOLVED_CUSTOM_DIR"
     #$SYSTEMD_RESOLVED_CONFIGURATION
     
@@ -193,7 +196,7 @@ NETWORK_CHECK() {
 
     for i in "${category[@]}"
     do
-        if [ "$SYSTEMD_RESOLVED_ENABLED" = false ]; then NETWORK_CHECK; fi
+        if [ "$SYSTEMD_RESOLVED_ENABLED" = false ]; then NETWORK_CHECK; else SYSTEMD; fi
         mapfile -t packages < <(
             jq -r --arg distro "$CHECK_DISTRO" \
             --arg cat "$i" \
