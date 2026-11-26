@@ -22,6 +22,7 @@ JSON_FILE="${SCRIPT_DIR}/data/packages.json"
 
 source "$SCRIPT_DIR/modules/check_os.sh"
 source "$SCRIPT_DIR/modules/mod_network.sh"
+source "$SCRIPT_DIR/modules/repositories.sh"
 source "$SCRIPT_DIR/modules/install_packages.sh"
 source "$SCRIPT_DIR/modules/mod_dns.sh"
 source "$SCRIPT_DIR/modules/mod_vpn.sh"
@@ -31,6 +32,7 @@ source "$SCRIPT_DIR/modules/virtualization.sh"
 DHCP_ENABLED=false
 NETWORKMANAGER_ENABLED=false
 STATIC_ENABLED=false
+SYSTEMD_RESOLVED_ENABLED=false
 
 
 
@@ -86,11 +88,6 @@ do
     shift
 done
 
-echo "DHCP está ativo? $DHCP_ENABLED na interface "$INTERFACE
-echo "Estático está ativo? $STATIC_ENABLED na interface $INTERFACE"
-echo "$ADDRESS $NETMASK $GATEWAY $DNS" 
-
-
 echo "--- Initial System Configuration ---"
 
 if [ "$NETWORKMANAGER_ENABLED" = true ]; then
@@ -113,22 +110,41 @@ if [ "$NETWORKMANAGER_ENABLED" = true ]; then
     fi
 
 else
-
+    printf "Making backup interfaces file \n"
+    if ! [[ -e /etc/network/interfaces.old ]]; then
+        cp /etc/network/interfaces /etc/network/interfaces.old
+    else
+        count=1
+        while [[ -e /etc/network/interfaces.old$count ]]
+        do
+            ((count++))
+        done
+        cp /etc/network/interfaces /etc/network/interfaces.old$count
+    fi
     if [ "$STATIC_ENABLED" = true ]; then
-        ip addr add $ADDRESS dev $INTERFACE
-        echo "Command: ip addr add $ADDRESS dev $INTERFACE"
+        #ip addr add $ADDRESS dev $INTERFACE || echo "Already configured
+    	echo -e "auto lo\niface lo inet loopback\n\nauto $INTERFACE\niface $INTERFACE inet static\n	address $ADDRESS\n	netmask $NETMASK\n	gateway $GATEWAY" > /etc/network/interfaces
+	    systemctl restart $NETWORK_SERVICE_NAME
+        #echo "Command: ip addr add $ADDRESS dev $INTERFACE"
+        echo "finished setup network"
     elif [ "$DHCP_ENABLED" = true ]; then
+        echo -e "auto lo\niface lo inet loopback\n\nauto $INTERFACE\niface $INTERFACE inet dhcp" > /etc/network/interfaces
+	    systemctl restart $NETWORK_SERVICE_NAME
         echo "DHCP Enabled"
     fi
 
-    if [ -n "$DNS" ]; then
+    if ! [ -z "$DNS" ]; then
+	    echo "nameserver $DNS" > /etc/resolv.conf
         echo "Updating DNS $CONFIG_DNS_DIR with the DNS $DNS"
     fi
 
 fi
 
+
+SYSTEMD() {
 echo "--- Custom DNS Configuration ---"
-if [ "$SYSTEMD_RESOLVED_ENABLED" = true ]; then
+local grep=$( grep -o "DNS=$CUSTOM_DNS" "$CONFIG_SYSTEMD_RESOLVED_CUSTOM_FILE" )
+if [ "$SYSTEMD_RESOLVED_ENABLED" = true && ! $grep ]; then
     mkdir -p "$CONFIG_SYSTEMD_RESOLVED_CUSTOM_DIR"
     #$SYSTEMD_RESOLVED_CONFIGURATION
     
@@ -138,7 +154,7 @@ if [ "$SYSTEMD_RESOLVED_ENABLED" = true ]; then
     $CONFIG_SYSTEMD_RESOLVED_CUSTOM_FILE
     systemctl restart systemd-resolved.service
 fi
-
+}
 
 echo "--- VPN Configuration ---"
 
@@ -156,14 +172,28 @@ systemctl daemon-reload
 
 echo "--- Packages Configuration ---"
 
+configure_debian_repository
+
 if [ "$DEFAULT_PACKAGES" = true ]; then
+
+NETWORK_CHECK() {
+    if command -v resolvectl >/dev/null 2>&1; then 
+        CUSTOM_DNS="1.1.1.1"
+        SYSTEMD_RESOLVED_ENABLED=true
+        SYSTEMD
+    fi
+}
+
     echo "Updating Repositories"
     $PKG_UPDATE
 
-    category=(core network security hardened development virtualization graphical-interface graphical-engine audio)
+    if ! command -v jq >/dev/null 2>&1; then $PKG_INSTALL jq; fi
+
+    category=(core network security hardened development virtualization graphical-interface.xfce graphical-engine audio)
 
     for i in "${category[@]}"
     do
+        if [ "$SYSTEMD_RESOLVED_ENABLED" = false ]; then NETWORK_CHECK; fi
         mapfile -t packages < <(
             jq -r --arg distro "$CHECK_DISTRO" \
             --arg cat "$i" \

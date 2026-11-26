@@ -1,12 +1,28 @@
 dhcp_flags() {
+	if [ -z "$1" ]
+	then
+		echo "Put a paramater"
+		exit 1
+	fi
+
 	while [[ $# -gt 0 && ! "$1" =~ ^-- ]]
 	do
 		case "$1" in
     		-i)
+			if [[ -z "$2" ]]
+			then
+				echo "Put a interface"
+				exit 1
+			fi
         		INTERFACE="$2"
             	shift 2
             	;;
         	-dns)
+			if [[ -z "$2" ]]
+			then
+				echo "Put the DNS"
+				exit 1
+			fi
 	        	DNS="$2"
     	    	shift 2
         		;;
@@ -23,8 +39,20 @@ dhcp_flags() {
 }
 
 static_flags() {
+	if [ -z "$1" ]
+	then
+		echo "Put a paramater"
+		exit 1
+	fi
+
 	while [[ $# -gt 0 && ! "$1" =~ ^-- ]]
 	do
+
+		if [[ -z "$2" ]]
+		then
+			echo "Don't let null"
+			exit 1
+		fi
 		case "$1" in
 			-i)
 				INTERFACE="$2"
